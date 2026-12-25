@@ -28,6 +28,8 @@ button, .file { cursor:pointer; font-weight:600; }
 button[aria-pressed=true], .primary { background:#c8102e; border-color:#c8102e; color:#fff; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .row > .grow { flex:1; min-width:0; }
+select, input { max-width:100%; }
+main, .panel, .card, #review, #cards { grid-template-columns:minmax(0,1fr); }
 .head { display:flex; gap:14px; align-items:center; }
 .photo { width:76px; height:76px; flex:none; border-radius:50%; object-fit:cover; background:var(--soft); display:grid; place-items:center; font-size:1.6rem; font-weight:700; color:var(--muted); }
 .name { font-size:1.15rem; font-weight:700; overflow-wrap:anywhere; }
