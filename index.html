@@ -41,6 +41,11 @@ main, .panel, .card, #review, #cards { grid-template-columns:minmax(0,1fr); }
 ul, ol { margin:0; padding-left:20px; }
 summary { cursor:pointer; font-weight:600; min-height:32px; }
 details[open] { display:grid; gap:8px; }
+.match { border-top:1px solid var(--line); padding-top:14px; display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.match li { overflow-wrap:anywhere; }
+fieldset { border:1px solid var(--drop-line); border-radius:12px; margin:0; padding:8px 12px; min-width:0; }
+fieldset label { display:flex; gap:10px; align-items:center; min-height:44px; overflow-wrap:anywhere; }
+fieldset input { min-height:0; width:20px; height:20px; flex:none; accent-color:var(--accent); }
 #bar { position:fixed; inset:auto 0 0; background:var(--surface); border-top:1px solid var(--line); padding:12px 16px calc(12px + env(safe-area-inset-bottom)); }
 #bar > div { max-width:680px; margin:auto; }
 </style>
@@ -54,8 +59,9 @@ details[open] { display:grid; gap:8px; }
 
   <section class="panel">
     <h2>1. Your contacts</h2>
-    <label class="file">Choose contacts file (.vcf)<input type="file" id="vcf" accept=".vcf,.vcard,text/vcard,text/x-vcard" multiple></label>
-    <p class="muted" id="vcfMsg" role="status">No contacts loaded yet.</p>
+    <label class="file">Add contacts file (.vcf)<input type="file" id="vcf" accept=".vcf,.vcard,text/vcard,text/x-vcard" multiple></label>
+    <p class="muted" id="vcfMsg" role="status">No contacts loaded yet. Have iCloud and Gmail? Add both files, one after the other.</p>
+    <button id="reset" hidden>Start over with new contacts files</button>
     <h2>2. Your message history</h2>
     <label class="file">Choose history (.xml or .csv)<input type="file" id="hist" accept=".xml,.csv,text/xml,text/csv" multiple></label>
     <p class="muted" id="histMsg" role="status">Without this, I can't tell who you talk to, so nobody is ranked or called estranged.</p>
@@ -63,7 +69,7 @@ details[open] { display:grid; gap:8px; }
     <details>
       <summary>How do I get these files?</summary>
       <ul class="muted">
-        <li><b>iPhone contacts:</b> Contacts app, Lists, touch and hold All Contacts, Export. Or on iCloud.com: Contacts, select all, Export vCard.</li>
+        <li><b>iPhone contacts:</b> Contacts app, Lists, touch and hold a list, Export. If you have iCloud and Gmail, export each account's own list. Or on iCloud.com: Contacts, select all, Export vCard.</li>
         <li><b>Android / Google contacts:</b> contacts.google.com, Export, vCard. Google often leaves photos out, so the phone's own Contacts export is better.</li>
         <li><b>iPhone messages:</b> need a Mac that syncs your Messages. Run <a href="export-mac-messages.sh" download>export-mac-messages.sh</a>. iPhones don't allow exporting messages directly.</li>
         <li><b>Android messages and calls:</b> the "SMS Backup &amp; Restore" app makes .xml files. Load both the messages and the calls file.</li>
@@ -74,7 +80,14 @@ details[open] { display:grid; gap:8px; }
 
   <section id="review" hidden style="display:grid;gap:16px">
     <div class="panel">
-      <h2>3. Review your folders</h2>
+      <h2>3. Combine duplicates</h2>
+      <p class="muted" id="dupNote" role="status"></p>
+      <button class="primary" id="mergeClear"></button>
+      <div id="matches" style="display:grid;gap:16px;grid-template-columns:minmax(0,1fr)"></div>
+      <details id="mergedBox"><summary id="mergedSum"></summary><div id="mergedList" style="display:grid;gap:8px"></div></details>
+    </div>
+    <div class="panel">
+      <h2>4. Review your folders</h2>
       <p class="muted" id="coverage"></p>
       <select id="folder" aria-label="Folder"></select>
       <p id="folderNote"></p>
@@ -98,6 +111,7 @@ details[open] { display:grid; gap:8px; }
       <summary>How do I actually delete them?</summary>
       <p class="muted">A web page can't edit your address book, so the last step is yours. The download has a full backup and a "To delete" list.</p>
       <ul class="muted">
+        <li><b>Combined contacts:</b> pick one account to be home. Import "COMBINED - new cards.vcf" there, check the cards, then delete the ones in "COMBINED - old cards to remove.vcf" from both accounts. Skip this if you use the "A lot" route in that one account.</li>
         <li><b>A handful:</b> delete them by hand from the list. On iPhone, drag down the contact list with two fingers to select several, then touch and hold the selection and delete.</li>
         <li><b>A lot:</b> on iCloud.com or contacts.google.com, delete all contacts, then import "KEEP - import this.vcf". First check that the backup opens and has the number of contacts you expect. Lists, labels, favorites and linked cards may need setting up again.</li>
       </ul>
@@ -143,7 +157,7 @@ const SPAM_TEXT = [
 ];
 const PLANS = /\b(let'?s|we should|catch up|hang ?out|get together|dinner|lunch|coffee|drinks|call me|call you|talk soon|see you|next (week|weekend|month)|when are you|are you free|miss you|remind me|get back to you)\b/i;
 
-let contacts = [], stats = new Map(), seen = new Set(), folder = "inner", shown = 40;
+let originals = [], sources = [], contacts = [], groups = [], stats = new Map(), seen = new Set(), folder = "inner", shown = 40;
 let choices = {};
 try { choices = JSON.parse(localStorage.getItem("namedrop") || "{}") || {}; } catch { choices = {}; }
 
@@ -183,20 +197,25 @@ function qp(s) {
   return new TextDecoder().decode(new Uint8Array(bytes));
 }
 const unesc = s => s.replace(/\\([nN,;:\\])/g, (_, c) => /n/i.test(c) ? " " : c).trim();
+// One entry per property: joins folded lines and decodes quoted-printable.
+function propsOf(raw) {
+  const lines = raw.replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n"), out = [];
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    const isQP = /^[^:]*QUOTED-PRINTABLE[^:]*:/i.test(line);
+    if (isQP) while (line.endsWith("=") && i + 1 < lines.length) line = line.slice(0, -1) + lines[++i];
+    const m = line.match(/^(?:([\w-]+)\.)?([\w-]+)((?:;(?:"[^"]*"|[^":])*)?):([\s\S]*)$/);
+    if (m) out.push({ g: m[1] || "", key: m[2].toUpperCase(), params: m[3], value: isQP ? qp(m[4]) : m[4], isQP });
+  }
+  return out;
+}
 function parseCards(text) {
   const out = [];
   for (const [raw] of text.matchAll(/^BEGIN:VCARD[\s\S]*?^END:VCARD[ \t]*\r?$/gim)) {
-    const lines = raw.replace(/\r\n?/g, "\n").replace(/\n[ \t]/g, "").split("\n");
     const c = { raw: raw.trim(), name: "", org: "", tels: [], emails: [], extra: false, note: "", photo: null, linkedPhoto: false, photoState: "none" };
     let n = "";
-    for (let i = 0; i < lines.length; i++) {
-      let line = lines[i];
-      const isQP = /^[^:]*QUOTED-PRINTABLE[^:]*:/i.test(line);
-      if (isQP) while (line.endsWith("=") && i + 1 < lines.length) line = line.slice(0, -1) + lines[++i];
-      const m = line.match(/^(?:[\w-]+\.)?([\w-]+)((?:;(?:"[^"]*"|[^":])*)?):([\s\S]*)$/);
-      if (!m) continue;
-      const key = m[1].toUpperCase(), params = m[2].toUpperCase();
-      const val = isQP ? qp(m[3]) : m[3];
+    for (const { key, params: rawParams, value: val } of propsOf(raw)) {
+      const params = rawParams.toUpperCase();
       if (!val.trim()) continue;
       if (key === "FN") c.name = unesc(val);
       else if (key === "N") { const p = val.split(/(?<!\\);/).map(unesc); n = [p[3], p[1], p[2], p[0], p[4]].filter(Boolean).join(" "); }
@@ -229,6 +248,7 @@ async function checkPhoto(c) {
   img.src = c.url;
   try { await img.decode(); } catch { c.photoState = "bad"; URL.revokeObjectURL(c.url); c.url = null; return; }
   const w = img.naturalWidth, h = img.naturalHeight;
+  c.photoPx = w * h;
   if (Math.min(w, h) < 160) { c.photoState = "small"; return; }
   if (w / h > 1.8 || h / w > 1.8) { c.photoState = "shape"; return; }
   const cv = document.createElement("canvas"); cv.width = cv.height = 24;
@@ -360,6 +380,180 @@ async function readCsv(file) {
   return count;
 }
 
+/* ---- Duplicates ---- */
+let merges = [], apart = new Set();
+try { const m = JSON.parse(localStorage.getItem("namedrop-merges") || "{}"); merges = m.merges || []; apart = new Set(m.apart || []); } catch { /* start fresh */ }
+function saveMerges() { try { localStorage.setItem("namedrop-merges", JSON.stringify({ merges: merges.map(m => ({ keys: m.keys, pick: m.pick })), apart: [...apart] })); } catch { /* private browsing */ } }
+const partsOf = c => c.mergedFrom || [c];
+const squash = t => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const pairKey = (a, b) => [a.key, b.key].sort().join("\n");
+const isApart = (a, b) => partsOf(a).some(x => partsOf(b).some(y => apart.has(pairKey(x, y))));
+
+// Could these be one person's name? "Ana", "A. Best" and "Ana Best" fit; "Ana" and "Tom", or Jr and Sr, don't.
+function namesFit(a, b) {
+  const x = squash(a), y = squash(b);
+  if (!x || !y || x === y) return true;
+  const suffix = /^(jr|sr|junior|senior|ii|iii|iv)$/, X = x.split(" "), Y = y.split(" ");
+  if (X.filter(t => suffix.test(t)).join() !== Y.filter(t => suffix.test(t)).join()) return false;
+  const [small, big] = X.length <= Y.length ? [X, [...Y]] : [Y, [...X]];
+  return small.every(t => { const i = big.findIndex(u => u === t || (small.length > 1 && (t.length === 1 || u.length === 1) && t[0] === u[0])); if (i < 0) return false; big.splice(i, 1); return true; });
+}
+function birthday(p) { // yearless birthdays compare by month and day
+  let d = p.value.split("T")[0].replace(/\D/g, "");
+  if (/OMIT-YEAR/i.test(p.params) || d.startsWith("1604")) d = d.slice(4);
+  return d;
+}
+const bdayOf = c => { const p = v3(c).find(q => q.key === "BDAY" && q.value.trim()); return p ? birthday(p) : ""; };
+const bdaysFit = (a, b) => { const x = bdayOf(a), y = bdayOf(b); return !x || !y || x.endsWith(y) || y.endsWith(x); };
+
+function findGroups() {
+  const buckets = new Map(), put = (k, c) => { if (!buckets.has(k)) buckets.set(k, new Set()); buckets.get(k).add(c); };
+  for (const c of contacts) {
+    c.phones.forEach(p => p.valid && put("p" + p.n, c));
+    c.emails.forEach(e => put("e" + e, c));
+    const n = squash(c.name); if (n.includes(" ")) put("n" + n, c);
+  }
+  const pairs = [];
+  for (const [k, set] of buckets) {
+    const l = [...set];
+    for (let i = 0; i < l.length; i++) for (let j = i + 1; j < (l.length > 12 ? Math.min(i + 2, l.length) : l.length); j++) pairs.push([l[i], l[j], k[0]]);
+  }
+  const fits = (a, b) => namesFit(a.name, b.name) && bdaysFit(a, b) && !isApart(a, b);
+  const home = new Map(), out = [], what = { p: "phone number", e: "email address" };
+  for (const [a, b, k] of pairs) { // sure: shared number or email, and names that fit, for every pair in the group
+    if (k === "n") continue;
+    const A = home.get(a) || { cards: [a] }, B = home.get(b) || { cards: [b] };
+    if (A === B || !A.cards.every(x => B.cards.every(y => fits(x, y)))) continue;
+    const g = { cards: [...A.cards, ...B.cards], sure: true, why: A.why || B.why || `Same ${what[k]}, and the names fit` };
+    g.cards.forEach(c => home.set(c, g));
+  }
+  out.push(...new Set(home.values()));
+  for (const [a, b, k] of pairs) {
+    if (home.has(a) || home.has(b) || isApart(a, b)) continue;
+    const g = { cards: [a, b], sure: false, why: !bdaysFit(a, b) ? "These overlap, but the birthdays are different" : k === "n" ? "Same name, but no phone or email in common. Could be two people" : `Same ${what[k]}, but different names. Could be a couple, family or office` };
+    home.set(a, g); home.set(b, g); out.push(g);
+  }
+  return out;
+}
+
+// Rewrites a card's properties as vCard 3.0, so cards from different apps can share one file.
+function v3(c) {
+  if (c.v3) return c.v3;
+  const all = propsOf(c.raw), ver = (all.find(p => p.key === "VERSION") || {}).value || "3.0";
+  return c.v3 = all.map(p => {
+    let { value, params } = p;
+    if (/^2\.1/.test(ver)) {
+      const list = params.split(";").filter(Boolean).filter(x => !/^(CHARSET=|(ENCODING=)?(QUOTED-PRINTABLE|8BIT|7BIT)$)/i.test(x));
+      params = list.map(x => /^(ENCODING=)?BASE64$/i.test(x) ? ";ENCODING=b" : x.includes("=") ? ";" + x : ";TYPE=" + x).join("");
+      if (!/ENCODING=b/i.test(params)) value = value.replace(/(?<!\\),/g, "\\,");
+    } else if (/^4/.test(ver)) {
+      const d = value.match(/^data:(?:image\/)?([^;,]*)[^,]*;base64,([\s\S]*)$/i);
+      if (p.key === "PHOTO" && d) { params = `;ENCODING=b;TYPE=${d[1].toUpperCase() || "JPEG"}`; value = d[2]; }
+      else if (p.key === "TEL") { value = value.replace(/^tel:/i, ""); params = params.replace(/;VALUE=uri/i, ""); }
+      params = params.replace(/;PREF=\d+/i, ";TYPE=pref");
+    }
+    return { ...p, params, value: value.replace(/\r?\n/g, "\\n") };
+  });
+}
+const SINGLE = { name: ["Name", "FN"], org: ["Company", "ORG"], title: ["Job title", "TITLE"], bday: ["Birthday", "BDAY"], photo: ["Photo", "PHOTO"] };
+const NAME_PARTS = /^(FN|N|X-ABSHOWAS|SORT-STRING|X-PHONETIC-(FIRST|MIDDLE|LAST)-NAME)$/;
+const SKIP = /^(BEGIN|END|VERSION|REV|UID|PRODID|X-ABUID|X-ABLABEL|X-ABADR|FN|N|ORG|TITLE|BDAY|PHOTO|NOTE|CATEGORIES|X-ABSHOWAS|SORT-STRING|X-PHONETIC-(FIRST|MIDDLE|LAST)-NAME)$/;
+const isSet = p => /[^;\s]/.test(p.value);
+const plain = v => unesc(v.replace(/(?<!\\);+/g, " ")).replace(/\s+/g, " ").trim();
+function valueId(p) {
+  if (p.key === "TEL") {
+    const t = unesc(p.value), n = normPhone(t), ext = t.match(/(?:;|,|x|ext)\D*(\d+)\s*$/i);
+    return "TEL " + (/\d{7}/.test(n) ? n + (ext ? "x" + ext[1] : "") : t.toLowerCase().replace(/\s/g, ""));
+  }
+  if (p.key === "EMAIL") return "EMAIL " + unesc(p.value).toLowerCase();
+  if (p.key === "ADR") return "ADR " + squash(plain(p.value));
+  if (p.key === "URL") return "URL " + unesc(p.value).toLowerCase().replace(/^https?:\/\/(www\.)?|\/$/g, "");
+  return p.key + " " + p.value.trim();
+}
+// The one-per-person fields: which values exist, who has them, and a sensible default.
+function singles(cards) {
+  const out = {};
+  for (const f in SINGLE) {
+    let opts = [];
+    cards.forEach((c, i) => {
+      const p = f === "name" ? { value: c.name } : v3(c).find(q => q.key === SINGLE[f][1] && isSet(q));
+      if (!p || !p.value.trim()) return;
+      const embedded = f === "photo" && !!c.photo;
+      const id = f === "photo" ? p.value.replace(/\s/g, "").length + p.value.trim().slice(-32) : f === "bday" ? birthday(p) : squash(plain(p.value)) || p.value;
+      const had = opts.find(o => o.id === id);
+      if (had) { had.who.push(i); return; }
+      opts.push({ id, card: c, who: [i], embedded, text: f === "name" ? c.name : f === "bday" ? unesc(p.value).split("T")[0].replace(/^1604-?/, "") : plain(p.value),
+        rank: f === "photo" ? (c.photoState === "ok" ? 1e12 : 0) + (embedded ? 1e9 : 0) + (c.photoPx || 0) : id.length });
+    });
+    if (f === "photo" && opts.some(o => o.embedded && o.card.url)) opts = opts.filter(o => o.embedded && o.card.url);
+    if (f === "bday") opts = opts.filter(o => !opts.some(q => q !== o && q.id.length > o.id.length && q.id.endsWith(o.id)));
+    opts.sort((a, b) => b.rank - a.rank);
+    if (opts.length) out[f] = opts;
+  }
+  return out;
+}
+function fold(line) {
+  const out = [];
+  for (let i = 0; i < line.length;) { let e = Math.min(i + 72, line.length); if (e < line.length && /[\uD800-\uDBFF]/.test(line[e - 1])) e--; out.push(line.slice(i, e)); i = e; }
+  return out.join("\r\n ");
+}
+function buildMerged(cards, pick = {}) {
+  const order = [...cards].sort((a, b) => v3(b).length - v3(a).length), one = singles(cards), out = ["BEGIN:VCARD", "VERSION:3.0"], seen = new Set();
+  let item = 0;
+  const emit = (c, p) => {
+    const g = p.g ? `item${++item}.` : "";
+    out.push(fold(`${g}${p.key}${p.params}:${p.value}`));
+    if (g) v3(c).filter(q => q.g === p.g && /^X-AB(LABEL|ADR)$/.test(q.key)).forEach(q => out.push(fold(`${g}${q.key === "X-ABLABEL" ? "X-ABLabel" : "X-ABADR"}${q.params}:${q.value}`)));
+  };
+  const chosen = f => one[f] && (one[f].find(o => o.id === pick[f]) || one[f][0]).card;
+  const base = v3(order[0]).find(p => p.key === "PRODID"); if (base) emit(order[0], base);
+  const nameCard = chosen("name");
+  if (nameCard) {
+    v3(nameCard).filter(p => NAME_PARTS.test(p.key)).forEach(p => emit(nameCard, p));
+    if (!v3(nameCard).some(p => p.key === "FN" && isSet(p))) out.push(fold("FN:" + nameCard.name.replace(/([\\,;])/g, "\\$1")));
+  }
+  for (const f of ["org", "title", "bday"]) { const c = chosen(f); if (c) emit(c, v3(c).find(p => p.key === SINGLE[f][1] && isSet(p))); }
+  for (const c of order) for (const p of v3(c)) {
+    if (SKIP.test(p.key) || !isSet(p)) continue;
+    const id = valueId(p); if (seen.has(id)) continue;
+    seen.add(id); emit(c, p);
+  }
+  const notes = [], tags = new Set();
+  for (const c of order) for (const p of v3(c)) {
+    if (p.key === "NOTE" && isSet(p) && !notes.some(n => n.includes(p.value.trim()))) notes.push(p.value.trim());
+    if (p.key === "CATEGORIES") p.value.split(/(?<!\\),/).forEach(t => t.trim() && tags.add(t.trim()));
+  }
+  if (notes.length) out.push(fold("NOTE:" + notes.join("\\n\\n")));
+  if (tags.size) out.push(fold("CATEGORIES:" + [...tags].join(",")));
+  const pic = chosen("photo"); if (pic) emit(pic, v3(pic).find(p => p.key === "PHOTO" && isSet(p)));
+  out.push("END:VCARD");
+  const c = parseCards(out.join("\r\n"))[0];
+  if (pic) Object.assign(c, { photo: pic.photo, url: pic.url, photoState: pic.photoState, photoPx: pic.photoPx, linkedPhoto: pic.linkedPhoto });
+  c.mergedFrom = cards;
+  c.src = [...new Set(cards.map(x => x.src))].join(" + ");
+  c.key = "combined|" + cards.map(x => x.key).sort().join("|");
+  return c;
+}
+function applyMerges() {
+  const byKey = new Map(originals.map(c => [c.key, c])), used = new Set(), made = [];
+  for (const m of merges) {
+    const cards = m.keys.map(k => byKey.get(k));
+    if (cards.some(c => !c || used.has(c))) continue;
+    cards.forEach(c => used.add(c)); made.push(m.card || (m.card = buildMerged(cards, m.pick)));
+  }
+  return [...made, ...originals.filter(c => !used.has(c))];
+}
+function combine(cards, pick) {
+  const keys = cards.flatMap(c => partsOf(c).map(x => x.key)), old = merges.filter(m => m.keys.some(k => keys.includes(k)));
+  merges = merges.filter(m => !old.includes(m));
+  merges.push({ keys, pick: Object.assign({}, ...old.map(o => o.pick), pick), card: null }); // card is rebuilt when needed, never stored
+  // Carry over your decisions, but only a keep or delete that every card agreed on.
+  const was = cards.map(choice), all = Object.assign({}, ...was); delete all.badPhoto;
+  if (!was.every(w => w.del === was[0].del)) delete all.del;
+  if (Object.keys(all).length) choices["combined|" + [...keys].sort().join("|")] = all;
+}
+function uncombine(c) { merges = merges.filter(m => !m.keys.includes(c.mergedFrom[0].key)); delete choices[c.key]; saveChoices(); saveMerges(); resort(); }
+
 /* ---- Sorting ---- */
 function coverage() {
   let first = Infinity, last = 0;
@@ -415,16 +609,22 @@ const folderOf = c => FOLDERS[choice(c).folder] ? choice(c).folder : c.auto;
 const confirmed = c => c.phones.some(p => p.valid && p.lastIn);
 function setChoice(c, patch) {
   choices[c.key] = { ...choice(c), ...patch };
+  saveChoices();
+}
+function saveChoices() {
   try { localStorage.setItem("namedrop", JSON.stringify(choices)); } catch { /* private browsing: choices last until the tab closes */ }
 }
 function resort() {
-  const cov = coverage(), owners = new Map();
+  const cov = coverage();
+  contacts = applyMerges();
   contacts.forEach(c => assess(c, cov));
-  contacts.forEach(c => { for (const k of new Set([...c.phones.map(p => p.n), ...c.emails])) if (k) owners.set(k, (owners.get(k) || 0) + 1); });
-  contacts.forEach(c => c.dup = [...c.phones.map(p => p.n), ...c.emails].some(k => owners.get(k) > 1));
+  groups = findGroups();
+  const inGroup = new Set(groups.flatMap(g => g.cards));
+  contacts.forEach(c => c.dup = inGroup.has(c));
   contacts.sort((a, b) => b.score - a.score || b.s.last - a.s.last || a.name.localeCompare(b.name));
   $("coverage").textContent = cov ? `History runs from ${date(cov.first)} to ${date(cov.last)}. "Recent" is counted back from that last date.` : "No message history loaded, so almost everyone is under Needs a look.";
   if (!contacts.some(c => folderOf(c) === folder)) folder = Object.keys(FOLDERS).find(f => contacts.some(c => folderOf(c) === f)) || "look";
+  renderMatches();
   render();
 }
 
@@ -442,7 +642,7 @@ function card(c) {
   const box = el("article", { className: "card" + (del ? " del" : "") });
   const pic = c.url ? el("img", { className: "photo", src: c.url, alt: "Photo of " + c.name }) : el("div", { className: "photo", textContent: (c.name.trim()[0] || "?").toUpperCase() });
   const numbers = c.phones.map(p => el("div", { className: "muted", textContent: `${p.raw} - ${!p.valid ? "not a valid full number" : p.lastIn ? "confirmed, they contacted you from it " + date(p.lastIn) : "valid format, not confirmed"}` }));
-  const badges = el("div", { className: "row" }, ...[c.why, PHOTO_TEXT[photoOf(c)], c.thread && c.thread !== c.why ? c.thread : "", c.dup ? "Possible duplicate" : "", c.score ? `Score ${c.score}` : ""].filter(Boolean).map(t => el("span", { className: "badge", textContent: t })));
+  const badges = el("div", { className: "row" }, ...[c.why, PHOTO_TEXT[photoOf(c)], c.thread && c.thread !== c.why ? c.thread : "", c.dup ? "Possible duplicate" : "", c.mergedFrom ? `Combined from ${c.mergedFrom.length} cards` : "", c.score ? `Score ${c.score}` : ""].filter(Boolean).map(t => el("span", { className: "badge", textContent: t })));
   const mark = v => { setChoice(c, { del: v }); render(); };
   const keepB = el("button", { textContent: "Keep", className: "grow", onclick: () => mark(false) });
   const delB = el("button", { textContent: "Delete", className: "grow drop", onclick: () => mark(true) });
@@ -458,6 +658,51 @@ function card(c) {
   if (last) box.append(el("div", { className: "quote", textContent: `${last.dir === "sent" ? "You" : "Them"}: ${last.text}` }));
   box.append(el("div", { className: "row" }, move, reject), el("div", { className: "row" }, keepB, delB));
   return box;
+}
+let showGroups = 10;
+const hasClash = g => Object.entries(singles(g.cards)).some(([f, o]) => f !== "photo" && o.length > 1);
+function matchCard(g, n) {
+  const cards = g.cards, tally = {}, one = singles(cards), clash = Object.keys(one).filter(f => one[f].length > 1);
+  cards.forEach(c => tally[c.src] = (tally[c.src] || 0) + 1);
+  const nth = {}, tag = cards.map(c => tally[c.src] > 1 ? `${c.src} card ${nth[c.src] = (nth[c.src] || 0) + 1}` : c.src);
+  const rows = new Map(), add = (id, label, text, i) => { if (!rows.has(id)) rows.set(id, { label, text, who: new Set() }); rows.get(id).who.add(i); };
+  for (const f in one) if (one[f].length === 1 && f !== "photo") one[f][0].who.forEach(i => add(f, SINGLE[f][0], one[f][0].text, i));
+  const kind = { TEL: "Phone", EMAIL: "Email", ADR: "Address", URL: "Website", NOTE: "Note", NICKNAME: "Nickname" };
+  cards.forEach((c, i) => v3(c).forEach(p => { if (isSet(p) && (p.key === "NOTE" || !SKIP.test(p.key))) add(valueId(p), kind[p.key] || "Other", plain(p.value).slice(0, 160), i); }));
+  if (one.photo && one.photo.length === 1) one.photo[0].who.forEach(i => add("photo", "Photo", one.photo[0].embedded ? "included" : "web link only", i));
+  const all = [...rows.values()], same = all.filter(x => x.who.size === cards.length), some = all.filter(x => x.who.size < cards.length);
+  const li = (x, extra) => el("li", { textContent: `${x.label}: ${x.text}${extra}` });
+  const box = el("article", { className: "match" },
+    el("div", { className: "name", textContent: [...new Set(cards.map(c => c.name || "(no name)"))].join(" / ") }),
+    el("p", { className: "muted", textContent: `${g.why}. Found in: ${tag.join(", ")}.` }));
+  if (same.length) box.append(el("div", {}, el("b", { textContent: "Same in all" }), el("ul", {}, ...same.map(x => li(x, "")))));
+  if (some.length) box.append(el("div", {}, el("b", { textContent: "Will be added together" }), el("ul", {}, ...some.map(x => li(x, ` (only in ${[...x.who].map(i => tag[i]).join(", ")})`)))));
+  for (const f of clash) box.append(el("fieldset", {}, el("legend", { textContent: `${SINGLE[f][0]} is different. Which one?` }), ...one[f].map((o, i) => {
+    const radio = el("input", { type: "radio", name: `m${n}-${f}`, checked: i === 0 }); radio.pickId = o.id; radio.field = f;
+    return el("label", {}, radio, f === "photo" && o.card.url ? el("img", { className: "photo", src: o.card.url, alt: "Photo from " + tag[o.who[0]] }) : null, el("span", { textContent: f === "photo" ? o.who.map(i => tag[i]).join(", ") : `${o.text} (${o.who.map(i => tag[i]).join(", ")})` }));
+  })));
+  box.append(el("div", { className: "row" },
+    el("button", { className: g.sure ? "grow primary" : "grow", textContent: "Combine", onclick: () => {
+      const pick = {}; box.querySelectorAll("input:checked").forEach(x => pick[x.field] = x.pickId);
+      combine(cards, pick); saveChoices(); saveMerges(); resort();
+    } }),
+    el("button", { className: "grow", textContent: "Keep separate", onclick: () => {
+      cards.forEach((a, i) => cards.slice(i + 1).forEach(b => partsOf(a).forEach(x => partsOf(b).forEach(y => apart.add(pairKey(x, y))))));
+      saveMerges(); resort();
+    } })));
+  return box;
+}
+function renderMatches() {
+  const clear = groups.filter(g => g.sure && !hasClash(g)), rest = groups.filter(g => !clear.includes(g)), done = contacts.filter(c => c.mergedFrom);
+  $("dupNote").textContent = groups.length ? `${groups.length} possible ${groups.length === 1 ? "match" : "matches"}. Nothing is lost: your original cards stay in the backup, and you can undo.` : "No duplicates left to check.";
+  $("mergeClear").hidden = !clear.length;
+  $("mergeClear").textContent = `Combine ${clear.length} clear ${clear.length === 1 ? "match" : "matches"}`;
+  $("mergeClear").onclick = () => { clear.forEach(g => combine(g.cards, {})); saveChoices(); saveMerges(); resort(); };
+  const list = [...rest, ...clear];
+  $("matches").replaceChildren(...list.slice(0, showGroups).map(matchCard), ...(list.length > showGroups ? [el("button", { textContent: `Show more (${list.length - showGroups} left)`, onclick: () => { showGroups += 10; renderMatches(); } })] : []));
+  $("mergedBox").hidden = !done.length;
+  $("mergedSum").textContent = `Combined so far (${done.length})`;
+  $("mergedList").replaceChildren(...done.map(c => el("div", { className: "row" }, el("span", { className: "grow", textContent: `${c.name || "(no name)"} - ${c.mergedFrom.length} cards` }), el("button", { textContent: "Undo", onclick: () => uncombine(c) }))));
 }
 let armed = 0;
 function render() {
@@ -499,7 +744,7 @@ const vcf = list => list.map(c => c.raw.replace(/\r?\n/g, "\r\n") + "\r\n").join
 const csvCell = v => { v = String(v); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
 function buildFiles() {
   const keep = contacts.filter(c => !choice(c).del), del = contacts.filter(c => choice(c).del);
-  const files = [["BACKUP - all original contacts.vcf", vcf(contacts)], ["KEEP - import this.vcf", vcf(keep)]];
+  const files = [["BACKUP - all original contacts.vcf", vcf(originals)], ["KEEP - import this.vcf", vcf(keep)]];
   const add = (name, list) => {
     if (!list.length) return;
     files.push([`${name}/_whole folder.vcf`, vcf(list)]);
@@ -511,28 +756,47 @@ function buildFiles() {
     }
   };
   for (const k in FOLDERS) add(FOLDERS[k][0], keep.filter(c => folderOf(c) === k));
-  add("9 To delete", del);
-  const rows = [["Decision", "Folder", "Name", "Phones", "Phone confirmed", "Photo", "Last contact", "Active months of 12", "Score", "Why", "Conversation to continue"],
-    ...[...del, ...keep].map(c => [choice(c).del ? "DELETE" : "keep", FOLDERS[folderOf(c)][0], c.name, c.tels.join("; "), confirmed(c) ? "yes" : "no", PHOTO_TEXT[photoOf(c)], c.s.last ? new Date(c.s.last).toISOString().slice(0, 10) : "", c.active, c.score, c.why, c.thread])];
+  add("9 To delete", del.flatMap(partsOf)); // the cards as they are in your address book today
+  const joined = keep.filter(c => c.mergedFrom);
+  if (joined.length) files.push(["COMBINED - new cards.vcf", vcf(joined)], ["COMBINED - old cards to remove.vcf", vcf(joined.flatMap(partsOf))]);
+  const rows = [["Decision", "Folder", "Name", "Phones", "Phone confirmed", "Photo", "Last contact", "Active months of 12", "Score", "Why", "Conversation to continue", "From", "Cards combined"],
+    ...[...del, ...keep].map(c => [choice(c).del ? "DELETE" : "keep", FOLDERS[folderOf(c)][0], c.name, c.tels.join("; "), confirmed(c) ? "yes" : "no", PHOTO_TEXT[photoOf(c)], c.s.last ? new Date(c.s.last).toISOString().slice(0, 10) : "", c.active, c.score, c.why, c.thread, c.src, partsOf(c).length])];
   files.push(["summary.csv", "\uFEFF" + rows.map(r => r.map(csvCell).join(",")).join("\r\n")]);
   return files;
 }
 
 /* ---- Buttons ---- */
+function sourceName(file, text) {
+  const n = /^CATEGORIES:.*\bmyContacts\b|googleusercontent\.com/im.test(text) ? "Google" : /^PRODID:.*Apple/im.test(text) ? "Apple" : file.name.replace(/\.[^.]*$/, "");
+  let name = n, i = 2; while (sources.some(x => x.name === name)) name = `${n} ${i++}`;
+  return name;
+}
 async function loadContacts(files) {
   $("vcfMsg").textContent = "Reading contacts...";
-  try {
-    const next = [], used = {};
-    for (const f of files) next.push(...parseCards(await f.text()));
-    if (!next.length) throw new Error("no contacts found in that file");
-    for (const c of next) { const k = [c.name, ...c.tels, ...c.emails].join("|"); used[k] = (used[k] || 0) + 1; c.key = k + "#" + used[k]; }
-    for (const c of next) await checkPhoto(c);
-    contacts.forEach(c => c.url && URL.revokeObjectURL(c.url));
-    contacts = next; shown = 40;
-    $("vcfMsg").textContent = `${contacts.length} contacts loaded.`;
-    resort();
-  } catch (e) { $("vcfMsg").textContent = `Couldn't load contacts: ${e.message}.`; }
+  const bad = [];
+  for (const f of files) {
+    try {
+      const text = await f.text();
+      if (sources.some(x => x.text === text)) throw new Error("already added");
+      const cards = parseCards(text);
+      if (!cards.length) throw new Error("no contacts found in that file");
+      const name = sourceName(f, text);
+      for (const c of cards) { c.src = name; await checkPhoto(c); }
+      sources.push({ name, text, count: cards.length }); originals.push(...cards);
+    } catch (e) { bad.push(`Couldn't add ${f.name}: ${e.message}.`); }
+  }
+  const used = {};
+  for (const c of originals) { const k = [c.name, ...c.tels, ...c.emails].join("|"); used[k] = (used[k] || 0) + 1; c.key = k + "#" + used[k]; }
+  $("vcfMsg").textContent = [originals.length ? `${originals.length} contacts loaded (${sources.map(x => `${x.name}: ${x.count}`).join(", ")}).` : "", ...bad].filter(Boolean).join(" ");
+  $("reset").hidden = !originals.length;
+  shown = 40;
+  if (originals.length) { merges.forEach(m => m.card = null); resort(); }
 }
+$("reset").onclick = () => {
+  originals.forEach(c => c.url && URL.revokeObjectURL(c.url));
+  originals = []; sources = []; contacts = []; groups = [];
+  $("reset").hidden = true; $("vcfMsg").textContent = "No contacts loaded. Your saved choices are still here."; render();
+};
 let historyFiles = [];
 async function loadHistory(files) {
   $("histMsg").textContent = "Reading history. Big files can take a minute...";
@@ -547,7 +811,7 @@ async function loadHistory(files) {
 $("vcf").onchange = async e => { const f = [...e.target.files]; if (f.length) await loadContacts(f); e.target.value = ""; };
 $("hist").onchange = async e => { const f = [...e.target.files]; if (f.length) await loadHistory(f); e.target.value = ""; };
 $("cc").onchange = async () => { // numbers are matched by country code, so re-read the history
-  stats.clear(); seen.clear();
+  stats.clear(); seen.clear(); merges.forEach(m => m.card = null);
   if (historyFiles.length) await loadHistory([...historyFiles]); else if (contacts.length) resort();
 };
 $("folder").onchange = e => { folder = e.target.value; shown = 40; render(); };
@@ -564,8 +828,9 @@ $("save").onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
 };
 $("forget").onclick = () => {
-  if (!confirm("Erase every keep, delete and folder choice you've made?")) return;
-  choices = {}; try { localStorage.removeItem("namedrop"); } catch { /* nothing stored */ } render();
+  if (!confirm("Erase every keep, delete, folder and combine choice you've made?")) return;
+  choices = {}; try { localStorage.removeItem("namedrop"); localStorage.removeItem("namedrop-merges"); } catch { /* nothing stored */ }
+  merges = []; apart.clear(); if (originals.length) resort();
 };
 </script>
 </body>
