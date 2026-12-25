@@ -1,0 +1,7 @@
+# This repo is public. Never commit anyone's contacts or messages.
+*.vcf
+*.vcard
+*.csv
+*.xml
+*.zip
+*.db
