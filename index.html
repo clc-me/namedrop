@@ -41,13 +41,59 @@ main, .panel, .card, #review, #cards { grid-template-columns:minmax(0,1fr); }
 ul, ol { margin:0; padding-left:20px; }
 summary { cursor:pointer; font-weight:600; min-height:32px; }
 details[open] { display:grid; gap:8px; }
-.match { border-top:1px solid var(--line); padding-top:14px; display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr); }
+.match { display:grid; gap:10px; min-width:0; grid-template-columns:minmax(0,1fr); }
 .match li { overflow-wrap:anywhere; }
 fieldset { border:1px solid var(--drop-line); border-radius:12px; margin:0; padding:8px 12px; min-width:0; }
 fieldset label { display:flex; gap:10px; align-items:center; min-height:44px; overflow-wrap:anywhere; }
 fieldset input { min-height:0; width:20px; height:20px; flex:none; accent-color:var(--accent); }
 #bar { position:fixed; inset:auto 0 0; background:var(--surface); border-top:1px solid var(--line); padding:12px 16px calc(12px + env(safe-area-inset-bottom)); }
 #bar > div { max-width:680px; margin:auto; }
+kbd { font:inherit; font-size:.85em; font-weight:700; border:1px solid currentColor; border-radius:6px; padding:0 7px; }
+#start { min-height:60px; font-size:1.15rem; }
+.piles { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; }
+.piles button { text-align:left; }
+.piles b { display:block; font-size:1.3rem; }
+/* The deck: trash on the left, one person in the middle, keep on the right */
+dialog { width:100vw; height:100vh; height:100dvh; max-width:none; max-height:none; margin:0; border:0; padding:max(12px,env(safe-area-inset-top)) 16px max(12px,env(safe-area-inset-bottom)); background:var(--bg); color:var(--fg); overflow:hidden; }
+dialog[open] { display:grid; grid-template:auto minmax(0,1fr) auto / minmax(0,1fr); gap:12px; }
+#stage { display:grid; min-height:0; gap:12px; grid-template:"card card" minmax(0,1fr) "left right" auto "opts opts" auto / minmax(0,1fr) minmax(0,1fr); }
+#cardSlot { grid-area:card; position:relative; min-height:0; display:grid; align-items:center; justify-items:center; }
+#deckCard { width:100%; max-width:460px; max-height:100%; overflow:auto; touch-action:pan-y; outline:none; box-shadow:0 8px 30px rgb(0 0 0 / .14); user-select:none; -webkit-user-select:none; }
+.deckCard .photo { width:120px; height:120px; font-size:2.6rem; }
+.deckCard fieldset .photo { width:60px; height:60px; }
+.deckCard .big { font-size:1.6rem; font-weight:800; overflow-wrap:anywhere; }
+.center { display:grid; justify-items:center; text-align:center; gap:6px; }
+.ghost { position:absolute; pointer-events:none; animation:out .22s ease-in forwards; }
+@keyframes out { to { transform:translateX(var(--to)) rotate(var(--turn)); opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .ghost { display:none; } }
+.side { min-height:64px; font-size:1.05rem; }
+.side svg { width:26px; height:26px; vertical-align:middle; margin-right:6px; }
+#goLeft { grid-area:left; } #goRight { grid-area:right; }
+#goLeft.trash { background:var(--drop); border-color:var(--drop-line); color:var(--on-drop); }
+#opts { grid-area:opts; display:none; gap:8px; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+#opts.ask { display:grid; }
+#opts p { grid-column:1/-1; font-weight:700; }
+#opts button { text-align:left; padding:8px 12px; }
+#opts small { display:block; font-weight:400; }
+#opts button.hint { border:2px solid var(--accent); }
+#keys { text-align:center; }
+@media (max-width:859px) { /* make room for the choices on a phone */
+  .asking .photo { width:56px; height:56px; font-size:1.4rem; }
+  .asking .big { font-size:1.25rem; }
+  .asking .quote, .asking #opts small { display:none; }
+  .asking .side, .asking #opts button { min-height:46px; }
+  .asking #deckCard { padding:10px; gap:4px; }
+}
+@media (max-width:859px) and (max-height:620px) { .asking .photo, .asking #opts p { display:none; } .asking #stage, .asking { gap:6px; } }
+@media (max-width:859px) and (max-height:480px) { #opts.ask { grid-template-columns:repeat(5,minmax(0,1fr)); } #opts button { font-size:.85rem; padding:4px 6px; } }
+@media (min-width:860px) {
+  #stage { grid-template:"left card right" auto "left card opts" minmax(0,1fr) / minmax(150px,220px) minmax(0,1fr) minmax(220px,280px); gap:12px 28px; }
+  #goLeft { align-self:stretch; font-size:1.3rem; }
+  #goLeft svg { display:block; width:72px; height:72px; margin:0 auto 10px; }
+  #opts.has { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; overflow:auto; }
+  #opts.has:not(.ask) { opacity:.75; }
+  #opts.ask { padding:12px; border:2px solid var(--accent); border-radius:14px; }
+}
 </style>
 </head>
 <body>
@@ -64,7 +110,7 @@ fieldset input { min-height:0; width:20px; height:20px; flex:none; accent-color:
     <button id="reset" hidden>Start over with new contacts files</button>
     <h2>2. Your message history</h2>
     <label class="file">Choose history (.xml or .csv)<input type="file" id="hist" accept=".xml,.csv,text/xml,text/csv" multiple></label>
-    <p class="muted" id="histMsg" role="status">Without this, I can't tell who you talk to, so nobody is ranked or called estranged.</p>
+    <p class="muted" id="histMsg" role="status">Without this, I can't tell who you talk to, so there are no suggestions about how close you are.</p>
     <label class="row"><span class="grow">Your country calling code</span><input id="cc" inputmode="numeric" value="1" size="4" aria-label="Your country calling code"></label>
     <details>
       <summary>How do I get these files?</summary>
@@ -80,36 +126,37 @@ fieldset input { min-height:0; width:20px; height:20px; flex:none; accent-color:
 
   <section id="review" hidden style="display:grid;gap:16px">
     <div class="panel">
-      <h2>3. Combine duplicates</h2>
-      <p class="muted" id="dupNote" role="status"></p>
-      <button class="primary" id="mergeClear"></button>
-      <div id="matches" style="display:grid;gap:16px;grid-template-columns:minmax(0,1fr)"></div>
+      <h2>3. Sort your people</h2>
+      <p class="muted" id="coverage"></p>
+      <button class="primary" id="start"></button>
+      <p class="muted">One person at a time. <kbd>&larr;</kbd> trash, <kbd>&rarr;</kbd> keep, then a number for how close you are. On a phone, swipe. Your place is saved.</p>
+      <div class="piles" id="piles"></div>
+      <button id="accept"></button>
       <details id="mergedBox"><summary id="mergedSum"></summary><div id="mergedList" style="display:grid;gap:8px"></div></details>
     </div>
-    <div class="panel">
-      <h2>4. Review your folders</h2>
-      <p class="muted" id="coverage"></p>
+    <details class="panel" id="listBox">
+      <summary>See everyone as a list</summary>
       <select id="folder" aria-label="Folder"></select>
-      <p id="folderNote"></p>
       <div class="row">
         <input id="q" class="grow" type="search" placeholder="Search name or number" aria-label="Search name or number">
         <select id="filter" class="grow" aria-label="Filter">
           <option value="">Everyone</option>
+          <option value="spam">Looks like spam</option>
+          <option value="quiet">Looks disconnected</option>
+          <option value="thread">Conversation to continue</option>
           <option value="ready">Good photo + confirmed number</option>
           <option value="photo">Needs a headshot</option>
           <option value="phone">Number not confirmed</option>
-          <option value="thread">Conversation to continue</option>
           <option value="dup">Possible duplicates</option>
-          <option value="del">Marked for deletion</option>
         </select>
       </div>
       <button id="bulk"></button>
-    </div>
-    <div id="cards" style="display:grid;gap:12px"></div>
-    <button id="more">Show more</button>
+      <div id="cards" style="display:grid;gap:12px"></div>
+      <button id="more">Show more</button>
+    </details>
     <details class="panel">
       <summary>How do I actually delete them?</summary>
-      <p class="muted">A web page can't edit your address book, so the last step is yours. The download has a full backup and a "To delete" list.</p>
+      <p class="muted">A web page can't edit your address book, so the last step is yours. The download has a full backup and a "Trash" folder listing who to delete.</p>
       <ul class="muted">
         <li><b>Combined contacts:</b> pick one account to be home. Import "COMBINED - new cards.vcf" there, check the cards, then delete the ones in "COMBINED - old cards to remove.vcf" from both accounts. Skip this if you use the "A lot" route in that one account.</li>
         <li><b>A handful:</b> delete them by hand from the list. On iPhone, drag down the contact list with two fingers to select several, then touch and hold the selection and delete.</li>
@@ -120,6 +167,17 @@ fieldset input { min-height:0; width:20px; height:20px; flex:none; accent-color:
   </section>
 </main>
 <div id="bar" hidden><div class="row"><span class="grow" id="tally"></span><button class="primary" id="save">Download folders</button></div></div>
+
+<dialog id="deck" aria-label="Sort your people">
+  <div class="row"><span class="grow" id="progress" role="status"></span><button id="undo">Undo</button><button id="closeDeck">Close</button></div>
+  <div id="stage">
+    <button class="side" id="goLeft"></button>
+    <div id="cardSlot"><article class="card deckCard" id="deckCard" tabindex="-1"></article></div>
+    <button class="side primary" id="goRight"></button>
+    <div id="opts"></div>
+  </div>
+  <p class="muted" id="keys"></p>
+</dialog>
 
 <script>
 "use strict";
@@ -134,19 +192,19 @@ const RULES = {
   estrangedDays: 730,
   minCoverageDays: 365 // history must span this long before silence means anything
 };
-const FOLDERS = {
-  inner:     ["1 Inner circle", "You talk consistently and recently, in both directions. Strongest first."],
-  thread:    ["2 Pick back up", "There's an unanswered question or an unfinished plan here."],
-  touch:     ["3 In touch", "Two-way conversation in the last six months."],
-  reconnect: ["4 Reconnect", "You used to talk, but it's been six months to two years."],
-  look:      ["5 Needs a look", "Not enough evidence to sort these. You decide."],
-  estranged: ["6 Estranged - review", "You used to talk, but not for over two years. Silence isn't always estrangement: old friends, family and people who have passed away can land here."],
-  irrelevant:["7 Irrelevant - review", "Empty cards, or no real conversation in the history you loaded. Doctors, landlords and people you only call or use other apps with can land here."],
-  spam:      ["8 Spam - review", "The name says spam, or the messages read like a scam and you never replied."]
+const FOLDERS = { // the number keys, in order
+  immediate:    ["1 Immediate", "Family and chosen family"],
+  close:        ["2 Close", "You talk all the time"],
+  casual:       ["3 Casual", "Friendly, now and then"],
+  useful:       ["4 Useful", "Work, doctors, services"],
+  disconnected: ["5 Disconnected", "Lost touch, keeping the number"]
 };
-const DELETABLE = ["estranged", "irrelevant", "spam"];
+const PILES = { ...FOLDERS, later: ["6 Sort later", "Keeping, not sorted yet"], new: ["7 Not looked at yet", "Still in the deck"], trash: ["Trash", "To delete"] };
+const pileName = k => PILES[k][0].replace(/^\d /, "");
+const HINTS = { inner: "close", thread: "casual", touch: "casual", reconnect: "disconnected", estranged: "disconnected", irrelevant: "disconnected", spam: "trash", look: "" };
 
-const PROTECT = /\b(mom|mum|mommy|mama|mother|dad|daddy|papa|father|grandma|grandpa|nana|wife|husband|son|daughter|brother|sister|aunt|uncle|ice|emergency|doctor|dr|dentist|clinic|hospital|pharmacy|vet|lawyer|attorney|landlord|school|daycare|insurance|police|poison control|crisis|hotline)\b/i;
+const FAMILY = /\b(mom|mum|mommy|mama|mother|dad|daddy|papa|father|grandma|grandpa|nana|wife|husband|son|daughter|brother|sister|aunt|uncle|ice|emergency)\b/i;
+const SERVICE = /\b(doctor|dr|dentist|clinic|hospital|pharmacy|vet|lawyer|attorney|landlord|school|daycare|insurance|police|poison control|crisis|hotline)\b/i;
 const SPAM_NAME = /\b(spam|scam|scammer|telemarketer|robocall|junk|do ?n[o']?t answer|do not (answer|pick ?up))\b/i;
 const SPAM_TEXT = [
   /\b(you('ve| have)? won|winner|prize|claim your|free gift|gift card)\b/i,
@@ -157,9 +215,10 @@ const SPAM_TEXT = [
 ];
 const PLANS = /\b(let'?s|we should|catch up|hang ?out|get together|dinner|lunch|coffee|drinks|call me|call you|talk soon|see you|next (week|weekend|month)|when are you|are you free|miss you|remind me|get back to you)\b/i;
 
-let originals = [], sources = [], contacts = [], groups = [], stats = new Map(), seen = new Set(), folder = "inner", shown = 40;
+let originals = [], sources = [], contacts = [], groups = [], stats = new Map(), seen = new Set(), folder = "all", shown = 40;
 let choices = {};
 try { choices = JSON.parse(localStorage.getItem("namedrop") || "{}") || {}; } catch { choices = {}; }
+for (const k in choices) if (HINTS[choices[k].folder] !== undefined) { const f = HINTS[choices[k].folder]; choices[k].folder = FOLDERS[f] ? f : undefined; } // folder names from the first version
 
 /* ---- Phone numbers ---- */
 function normPhone(raw) {
@@ -549,7 +608,7 @@ function combine(cards, pick) {
   merges.push({ keys, pick: Object.assign({}, ...old.map(o => o.pick), pick), card: null }); // card is rebuilt when needed, never stored
   // Carry over your decisions, but only a keep or delete that every card agreed on.
   const was = cards.map(choice), all = Object.assign({}, ...was); delete all.badPhoto;
-  if (!was.every(w => w.del === was[0].del)) delete all.del;
+  if (!was.every(w => w.del === was[0].del && w.folder === was[0].folder)) { delete all.del; delete all.folder; }
   if (Object.keys(all).length) choices["combined|" + [...keys].sort().join("|")] = all;
 }
 function uncombine(c) { merges = merges.filter(m => !m.keys.includes(c.mergedFrom[0].key)); delete choices[c.key]; saveChoices(); saveMerges(); resort(); }
@@ -585,7 +644,6 @@ function assess(c, cov) {
 
   const label = [c.name, c.org, c.note].join(" ");
   const reach = phones.some(p => p.n) || c.emails.length > 0;
-  const guarded = PROTECT.test(label);
   let f, why;
   if (SPAM_NAME.test(c.name)) [f, why] = ["spam", "You named this contact as spam"];
   else if (!s.sent && s.spam.size >= 2) [f, why] = ["spam", "Messages read like a scam and you never replied"];
@@ -596,16 +654,19 @@ function assess(c, cov) {
     else if (thread) [f, why] = ["thread", thread];
     else if (days <= RULES.inTouchDays) [f, why] = ["touch", "Talked in the last six months"];
     else if (days <= RULES.estrangedDays) [f, why] = ["reconnect", "Gone quiet"];
-    else [f, why] = ["estranged", "No contact in over two years"];
+    else [f, why] = ["estranged", "No contact in over two years. Old friends and people who have passed away can look like this"];
   }
   else if (cov.days < RULES.minCoverageDays) [f, why] = ["look", "History is too short to judge"];
   else if (s.last) [f, why] = days > 365 ? ["irrelevant", "Only ever one-way, over a year ago"] : ["look", "Only one-way messages so far"];
   else [f, why] = c.extra || c.photo || c.linkedPhoto ? ["look", "No messages, but you saved details about them"] : ["irrelevant", "No messages in your history"];
-  if (guarded && DELETABLE.includes(f)) [f, why] = ["look", "Looks like family, care or an important service, so not suggested for deletion"];
-  Object.assign(c, { phones, s, days, active, score, thread, auto: f, why });
+  let hint = HINTS[f];
+  if (hint !== "trash" && FAMILY.test(label)) [hint, why] = ["immediate", "Sounds like family or an emergency contact"];
+  else if (hint !== "trash" && SERVICE.test(label)) [hint, why] = ["useful", "Sounds like care or an important service"];
+  Object.assign(c, { phones, s, days, active, score, thread, hint, why });
 }
 const choice = c => choices[c.key] || {};
-const folderOf = c => FOLDERS[choice(c).folder] ? choice(c).folder : c.auto;
+const pileOf = c => { const h = choice(c); return h.del ? "trash" : FOLDERS[h.folder] ? h.folder : h.del === false ? "later" : "new"; };
+const setPile = (c, k) => setChoice(c, k === "trash" ? { del: true, folder: undefined } : { del: false, folder: FOLDERS[k] ? k : undefined });
 const confirmed = c => c.phones.some(p => p.valid && p.lastIn);
 function setChoice(c, patch) {
   choices[c.key] = { ...choice(c), ...patch };
@@ -622,9 +683,7 @@ function resort() {
   const inGroup = new Set(groups.flatMap(g => g.cards));
   contacts.forEach(c => c.dup = inGroup.has(c));
   contacts.sort((a, b) => b.score - a.score || b.s.last - a.s.last || a.name.localeCompare(b.name));
-  $("coverage").textContent = cov ? `History runs from ${date(cov.first)} to ${date(cov.last)}. "Recent" is counted back from that last date.` : "No message history loaded, so almost everyone is under Needs a look.";
-  if (!contacts.some(c => folderOf(c) === folder)) folder = Object.keys(FOLDERS).find(f => contacts.some(c => folderOf(c) === f)) || "look";
-  renderMatches();
+  $("coverage").textContent = cov ? `History runs from ${date(cov.first)} to ${date(cov.last)}. "Recent" is counted back from that last date.` : "No message history loaded, so I can't suggest who's close.";
   render();
 }
 
@@ -633,9 +692,9 @@ const date = t => new Date(t).toLocaleDateString(undefined, { year: "numeric", m
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; }
 function visible() {
   const q = $("q").value.trim().toLowerCase(), digits = q.replace(/\D/g, ""), f = $("filter").value;
-  return contacts.filter(c => (folder === "all" || folderOf(c) === folder)
+  return contacts.filter(c => (folder === "all" || pileOf(c) === folder)
     && (!q || (c.name + " " + c.org).toLowerCase().includes(q) || (digits.length > 2 && c.phones.some(p => p.n.includes(digits))))
-    && (!f || { ready: photoOf(c) === "ok" && confirmed(c), photo: photoOf(c) !== "ok", phone: !confirmed(c), thread: !!c.thread, dup: c.dup, del: !!choice(c).del }[f]));
+    && (!f || { ready: photoOf(c) === "ok" && confirmed(c), photo: photoOf(c) !== "ok", phone: !confirmed(c), thread: !!c.thread, dup: c.dup, spam: c.hint === "trash", quiet: c.hint === "disconnected" }[f]));
 }
 function card(c) {
   const del = !!choice(c).del, last = c.s.recent.filter(m => m.text).pop();
@@ -643,25 +702,21 @@ function card(c) {
   const pic = c.url ? el("img", { className: "photo", src: c.url, alt: "Photo of " + c.name }) : el("div", { className: "photo", textContent: (c.name.trim()[0] || "?").toUpperCase() });
   const numbers = c.phones.map(p => el("div", { className: "muted", textContent: `${p.raw} - ${!p.valid ? "not a valid full number" : p.lastIn ? "confirmed, they contacted you from it " + date(p.lastIn) : "valid format, not confirmed"}` }));
   const badges = el("div", { className: "row" }, ...[c.why, PHOTO_TEXT[photoOf(c)], c.thread && c.thread !== c.why ? c.thread : "", c.dup ? "Possible duplicate" : "", c.mergedFrom ? `Combined from ${c.mergedFrom.length} cards` : "", c.score ? `Score ${c.score}` : ""].filter(Boolean).map(t => el("span", { className: "badge", textContent: t })));
-  const mark = v => { setChoice(c, { del: v }); render(); };
-  const keepB = el("button", { textContent: "Keep", className: "grow", onclick: () => mark(false) });
-  const delB = el("button", { textContent: "Delete", className: "grow drop", onclick: () => mark(true) });
-  keepB.setAttribute("aria-pressed", choice(c).del === false); delB.setAttribute("aria-pressed", del);
-  const move = el("select", { className: "grow", onchange: e => { setChoice(c, { folder: e.target.value }); render(); } },
-    ...Object.entries(FOLDERS).map(([k, v]) => el("option", { value: k, textContent: v[0], selected: folderOf(c) === k })));
-  move.setAttribute("aria-label", "Folder for " + c.name);
+  const move = el("select", { className: "grow", onchange: e => { if (e.target.value === "new") setChoice(c, { del: undefined, folder: undefined }); else setPile(c, e.target.value); render(); } },
+    ...Object.keys(PILES).map(k => el("option", { value: k, textContent: pileName(k), selected: pileOf(c) === k })));
+  move.setAttribute("aria-label", "Pile for " + c.name);
   const reject = c.url ? el("button", { textContent: choice(c).badPhoto ? "Photo is fine" : "Bad photo", onclick: () => { setChoice(c, { badPhoto: !choice(c).badPhoto }); render(); } }) : null;
   box.append(
     el("div", { className: "head" }, pic, el("div", { style: "min-width:0" }, el("div", { className: "name", textContent: c.name || "(no name)" }), c.org && c.org !== c.name ? el("div", { className: "muted", textContent: c.org }) : null, ...numbers)),
     badges);
   if (c.s.last) box.append(el("p", { className: "muted", textContent: `Last contact ${date(c.s.last)}. Active in ${c.active} of the last 12 months. ${c.s.sent} from you, ${c.s.recv} from them.` }));
   if (last) box.append(el("div", { className: "quote", textContent: `${last.dir === "sent" ? "You" : "Them"}: ${last.text}` }));
-  box.append(el("div", { className: "row" }, move, reject), el("div", { className: "row" }, keepB, delB));
+  box.append(el("div", { className: "row" }, move, reject));
   return box;
 }
-let showGroups = 10;
 const hasClash = g => Object.entries(singles(g.cards)).some(([f, o]) => f !== "photo" && o.length > 1);
-function matchCard(g, n) {
+function matchCard(g) {
+  let key = 0;
   const cards = g.cards, tally = {}, one = singles(cards), clash = Object.keys(one).filter(f => one[f].length > 1);
   cards.forEach(c => tally[c.src] = (tally[c.src] || 0) + 1);
   const nth = {}, tag = cards.map(c => tally[c.src] > 1 ? `${c.src} card ${nth[c.src] = (nth[c.src] || 0) + 1}` : c.src);
@@ -672,54 +727,197 @@ function matchCard(g, n) {
   if (one.photo && one.photo.length === 1) one.photo[0].who.forEach(i => add("photo", "Photo", one.photo[0].embedded ? "included" : "web link only", i));
   const all = [...rows.values()], same = all.filter(x => x.who.size === cards.length), some = all.filter(x => x.who.size < cards.length);
   const li = (x, extra) => el("li", { textContent: `${x.label}: ${x.text}${extra}` });
-  const box = el("article", { className: "match" },
-    el("div", { className: "name", textContent: [...new Set(cards.map(c => c.name || "(no name)"))].join(" / ") }),
+  const box = el("div", { className: "match" },
+    el("div", { className: "big", textContent: [...new Set(cards.map(c => c.name || "(no name)"))].join(" / ") }),
     el("p", { className: "muted", textContent: `${g.why}. Found in: ${tag.join(", ")}.` }));
   if (same.length) box.append(el("div", {}, el("b", { textContent: "Same in all" }), el("ul", {}, ...same.map(x => li(x, "")))));
   if (some.length) box.append(el("div", {}, el("b", { textContent: "Will be added together" }), el("ul", {}, ...some.map(x => li(x, ` (only in ${[...x.who].map(i => tag[i]).join(", ")})`)))));
   for (const f of clash) box.append(el("fieldset", {}, el("legend", { textContent: `${SINGLE[f][0]} is different. Which one?` }), ...one[f].map((o, i) => {
-    const radio = el("input", { type: "radio", name: `m${n}-${f}`, checked: i === 0 }); radio.pickId = o.id; radio.field = f;
-    return el("label", {}, radio, f === "photo" && o.card.url ? el("img", { className: "photo", src: o.card.url, alt: "Photo from " + tag[o.who[0]] }) : null, el("span", { textContent: f === "photo" ? o.who.map(i => tag[i]).join(", ") : `${o.text} (${o.who.map(i => tag[i]).join(", ")})` }));
+    const radio = el("input", { type: "radio", name: "pick-" + f, checked: i === 0 }); radio.pickId = o.id; radio.field = f; key++;
+    return el("label", {}, radio, key < 10 ? el("kbd", { textContent: key }) : null, f === "photo" && o.card.url ? el("img", { className: "photo", src: o.card.url, alt: "Photo from " + tag[o.who[0]] }) : null, el("span", { textContent: f === "photo" ? o.who.map(i => tag[i]).join(", ") : `${o.text} (${o.who.map(i => tag[i]).join(", ")})` }));
   })));
-  box.append(el("div", { className: "row" },
-    el("button", { className: g.sure ? "grow primary" : "grow", textContent: "Combine", onclick: () => {
-      const pick = {}; box.querySelectorAll("input:checked").forEach(x => pick[x.field] = x.pickId);
-      combine(cards, pick); saveChoices(); saveMerges(); resort();
-    } }),
-    el("button", { className: "grow", textContent: "Keep separate", onclick: () => {
-      cards.forEach((a, i) => cards.slice(i + 1).forEach(b => partsOf(a).forEach(x => partsOf(b).forEach(y => apart.add(pairKey(x, y))))));
-      saveMerges(); resort();
-    } })));
   return box;
 }
-function renderMatches() {
-  const clear = groups.filter(g => g.sure && !hasClash(g)), rest = groups.filter(g => !clear.includes(g)), done = contacts.filter(c => c.mergedFrom);
-  $("dupNote").textContent = groups.length ? `${groups.length} possible ${groups.length === 1 ? "match" : "matches"}. Nothing is lost: your original cards stay in the backup, and you can undo.` : "No duplicates left to check.";
-  $("mergeClear").hidden = !clear.length;
-  $("mergeClear").textContent = `Combine ${clear.length} clear ${clear.length === 1 ? "match" : "matches"}`;
-  $("mergeClear").onclick = () => { clear.forEach(g => combine(g.cards, {})); saveChoices(); saveMerges(); resort(); };
-  const list = [...rest, ...clear];
-  $("matches").replaceChildren(...list.slice(0, showGroups).map(matchCard), ...(list.length > showGroups ? [el("button", { textContent: `Show more (${list.length - showGroups} left)`, onclick: () => { showGroups += 10; renderMatches(); } })] : []));
-  $("mergedBox").hidden = !done.length;
-  $("mergedSum").textContent = `Combined so far (${done.length})`;
-  $("mergedList").replaceChildren(...done.map(c => el("div", { className: "row" }, el("span", { className: "grow", textContent: `${c.name || "(no name)"} - ${c.mergedFrom.length} cards` }), el("button", { textContent: "Undo", onclick: () => uncombine(c) }))));
+function keepApart(cards) {
+  const added = [];
+  cards.forEach((a, i) => cards.slice(i + 1).forEach(b => partsOf(a).forEach(x => partsOf(b).forEach(y => { const k = pairKey(x, y); if (!apart.has(k)) { apart.add(k); added.push(k); } }))));
+  return added;
 }
+
+/* ---- The deck ---- */
+const TRASH_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+const deck = { mode: "", queue: null, at: 0, asking: false, oneByOne: false, past: [], now: null };
+function openDeck(mode) {
+  Object.assign(deck, { mode, queue: null, at: 0, asking: false, oneByOne: false, past: [] });
+  renderDeck();
+  if (!$("deck").open) $("deck").showModal();
+  $("deckCard").focus();
+}
+const isClear = g => g.sure && !hasClash(g);
+function currentCard() {
+  if (deck.mode === "new" && groups.length) { // settle duplicates first, so nobody is sorted twice
+    const clear = groups.filter(isClear);
+    if (clear.length > 1 && !deck.oneByOne) return { type: "clear", groups: clear };
+    return { type: "match", group: groups.find(g => !isClear(g)) || groups[0] };
+  }
+  deck.queue = deck.queue || contacts.filter(c => pileOf(c) === deck.mode);
+  return deck.at < deck.queue.length ? { type: "person", c: deck.queue[deck.at] } : { type: "done" };
+}
+function personCard(c) {
+  const texts = c.s.recent.filter(m => m.text), last = texts[texts.length - 1];
+  const look = c.hint === "trash" ? "Looks like spam" : c.hint ? `Looks like: ${pileName(c.hint)}` : "No suggestion";
+  return [
+    el("div", { className: "center" },
+      c.url ? el("img", { className: "photo", src: c.url, alt: "", draggable: false }) : el("div", { className: "photo", textContent: (c.name.trim()[0] || "?").toUpperCase() }),
+      el("div", { className: "big", textContent: c.name || "(no name)" }),
+      c.org && c.org !== c.name ? el("div", { className: "muted", textContent: c.org }) : null,
+      ...c.phones.map(p => el("div", { textContent: p.raw + (p.valid && p.lastIn ? " (confirmed)" : p.valid ? "" : " (not a valid number)") })),
+      ...c.emails.map(e => el("div", { textContent: e, style: "overflow-wrap:anywhere" }))),
+    c.s.last ? el("p", { className: "muted center", textContent: `Last contact ${date(c.s.last)}. Active in ${c.active} of the last 12 months.` }) : null,
+    last ? el("div", { className: "quote", textContent: `${last.dir === "sent" ? "You" : "Them"}: ${last.text.slice(0, 180)}` }) : null,
+    el("p", { className: "center" }, el("b", { textContent: look }), el("span", { className: "muted", textContent: c.why + "." }))
+  ].filter(Boolean);
+}
+function counts() { const n = {}; for (const k in PILES) n[k] = 0; contacts.forEach(c => n[pileOf(c)]++); return n; }
+function renderDeck() {
+  const now = deck.now = currentCard(), box = $("deckCard"), L = $("goLeft"), R = $("goRight"), opts = $("opts"), n = counts();
+  box.style.transform = ""; box.scrollTop = 0;
+  L.hidden = R.hidden = now.type === "done";
+  L.classList.toggle("trash", now.type === "person" && !deck.asking);
+  $("stage").classList.toggle("asking", deck.asking);
+  opts.className = now.type === "person" ? (deck.asking ? "has ask" : "has") : "";
+  opts.replaceChildren();
+  $("undo").disabled = !deck.past.length;
+  let keys = "";
+  if (now.type === "clear") {
+    $("progress").textContent = "Duplicates first";
+    box.replaceChildren(el("div", { className: "center" }, el("div", { className: "big", textContent: `${now.groups.length} people are clearly in here twice` }), el("p", { textContent: "They share a phone or email, the names match, and nothing conflicts. Combine them all?" }), el("p", { className: "muted", textContent: now.groups.slice(0, 8).map(g => g.cards[0].name || "(no name)").join(", ") + (now.groups.length > 8 ? "..." : "") })));
+    L.textContent = "Check each one"; R.textContent = "Combine all";
+    keys = "\u2190 check each one   \u2192 combine all";
+  } else if (now.type === "match") {
+    $("progress").textContent = `Same person? ${groups.length} to check`;
+    box.replaceChildren(matchCard(now.group));
+    L.textContent = "Different people"; R.textContent = "Same, combine";
+    keys = "\u2190 different people   \u2192 same person   numbers pick between answers   Z undo";
+  } else if (now.type === "person") {
+    $("progress").textContent = `${deck.at + 1} of ${deck.queue.length}${deck.mode === "new" ? "" : " in " + pileName(deck.mode)}`;
+    box.replaceChildren(...personCard(now.c));
+    if (deck.asking) L.textContent = "\u2190 Back"; else { L.innerHTML = TRASH_ICON; L.append(`Trash (${n.trash})`); }
+    R.textContent = deck.asking ? "Sort later \u2192" : "Keep \u2192";
+    const best = deck.mode === "new" || deck.mode === "later" ? now.c.hint : deck.mode;
+    opts.append(el("p", { textContent: deck.asking ? "Keep as..." : "Or sort in one press" }), ...Object.keys(FOLDERS).map((k, i) => {
+      const b = el("button", { className: k === best ? "hint" : "", onclick: () => decide(k) }, el("kbd", { textContent: i + 1 }), ` ${pileName(k)} (${n[k]})`, el("small", { className: "muted", textContent: FOLDERS[k][1] }));
+      return b;
+    }));
+    keys = deck.asking ? `1-5 choose   ${FOLDERS[best] ? "Enter " + pileName(best) + "   " : ""}\u2192 sort later   \u2190 go back` : "\u2190 trash   \u2192 keep   1-5 keep and sort   Z undo";
+  } else {
+    $("progress").textContent = "All done";
+    const go = (label, fn, main) => el("button", { className: main ? "primary" : "", textContent: label, onclick: fn });
+    box.replaceChildren(el("div", { className: "center" }, el("div", { className: "big", textContent: "That's everybody" }), el("p", { textContent: `Keeping ${contacts.length - n.trash}, trashing ${n.trash}.` })),
+      ...[n.new && deck.mode !== "new" ? go(`Keep going (${n.new} left)`, () => openDeck("new"), true) : null,
+        n.later ? go(`Sort the ${n.later} you saved for later`, () => openDeck("later"), true) : null,
+        n.trash && deck.mode !== "trash" ? go(`Double-check the trash (${n.trash})`, () => openDeck("trash")) : null,
+        go("Download folders", download, !n.later), go("Close", closeDeck)].filter(Boolean));
+  }
+  $("keys").textContent = matchMedia("(hover:hover)").matches ? keys.replace(/ {3}/g, " \u00b7 ") : now.type === "person" && !deck.asking ? "Swipe left to trash, right to keep" : "";
+}
+function fly(dir) { // the old card slides away while the next one is already usable
+  const box = $("deckCard"), g = box.cloneNode(true), w = box.getBoundingClientRect();
+  g.removeAttribute("id"); g.className = "card deckCard ghost"; g.style.cssText = `width:${w.width}px;height:${w.height}px;overflow:hidden;--to:${dir * 120}%;--turn:${dir * 12}deg`;
+  g.querySelectorAll("input").forEach(x => x.removeAttribute("name")); g.setAttribute("aria-hidden", "true");
+  $("cardSlot").append(g); g.onanimationend = () => g.remove(); setTimeout(() => g.remove(), 400);
+}
+function next(dir) { fly(dir); deck.asking = false; renderDeck(); $("deckCard").focus(); }
+function decide(pile) {
+  const c = deck.now.c, had = choices[c.key];
+  if (!c) return;
+  deck.past.push(() => { if (had) choices[c.key] = had; else delete choices[c.key]; saveChoices(); deck.at--; });
+  setPile(c, pile); deck.at++;
+  next(pile === "trash" ? -1 : 1);
+}
+function settle(fn) { // duplicate decisions change the cards themselves, so remember the whole state
+  const before = { merges: [...merges], apart: new Set(apart), choices: { ...choices } };
+  deck.past.push(() => { merges = before.merges; apart = before.apart; choices = before.choices; saveChoices(); saveMerges(); deck.queue = null; deck.at = 0; resort(); });
+  fn(); saveChoices(); saveMerges(); deck.queue = null; resort();
+}
+function goLeft() {
+  const t = deck.now.type;
+  if (t === "clear") { deck.oneByOne = true; deck.past.push(() => { deck.oneByOne = false; }); next(-1); }
+  else if (t === "match") { const g = deck.now.group; settle(() => keepApart(g.cards)); next(-1); }
+  else if (t === "person") { if (deck.asking) { deck.asking = false; renderDeck(); $("deckCard").focus(); } else decide("trash"); }
+}
+function goRight() {
+  const t = deck.now.type;
+  if (t === "clear") { const all = deck.now.groups; settle(() => all.forEach(g => combine(g.cards, {}))); next(1); }
+  else if (t === "match") {
+    const pick = {}, g = deck.now.group; $("deckCard").querySelectorAll("input:checked").forEach(x => pick[x.field] = x.pickId);
+    settle(() => combine(g.cards, pick)); next(1);
+  }
+  else if (t === "person") { if (deck.asking) decide("later"); else { deck.asking = true; renderDeck(); $("deckCard").focus(); } }
+}
+function undo() { const f = deck.past.pop(); if (!f) return; f(); deck.asking = false; renderDeck(); $("deckCard").focus(); }
+function closeDeck() { $("deck").close(); }
+$("deck").onclose = () => render();
+$("deck").oncancel = e => { if (deck.asking) { e.preventDefault(); goLeft(); } };
+$("goLeft").onclick = goLeft; $("goRight").onclick = goRight; $("undo").onclick = undo; $("closeDeck").onclick = closeDeck;
+$("deck").onkeydown = e => {
+  const undoKey = e.key.toLowerCase() === "z" || e.key === "Backspace";
+  if (e.altKey || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() !== "z")) return;
+  const t = deck.now.type, digit = /^[1-9]$/.test(e.key) ? +e.key : 0;
+  let act = null;
+  if (undoKey) act = undo;
+  else if (e.key === "ArrowLeft" && t !== "done") act = goLeft;
+  else if (e.key === "ArrowRight" && t !== "done") act = goRight;
+  else if (t === "person" && digit && digit <= 5) act = () => decide(Object.keys(FOLDERS)[digit - 1]);
+  else if (t === "match" && digit) act = () => { const x = $("deckCard").querySelectorAll("input")[digit - 1]; if (x) x.checked = true; };
+  else if (t === "person" && deck.asking && e.key === "Enter" && e.target === $("deckCard")) { const b = $("opts").querySelector(".hint"); act = b ? () => b.click() : null; }
+  if (!act) return;
+  e.preventDefault();
+  if (!e.repeat) act(); // holding a key down must not throw out a whole stack of people
+};
+// Browsers drop the first tap after a quick swipe, so touch acts when the finger lifts instead of waiting for a click.
+let pressed = null, touchedAt = -1e9;
+$("deck").addEventListener("pointerdown", e => { pressed = e.pointerType === "mouse" ? null : e.target.closest("button"); }, true);
+$("deck").addEventListener("pointerup", e => { const b = pressed; pressed = null; if (b && b.isConnected && b.contains(document.elementFromPoint(e.clientX, e.clientY))) { touchedAt = performance.now(); b.click(); } }, true);
+$("deck").addEventListener("pointercancel", () => { pressed = null; }, true);
+document.addEventListener("click", e => { if (e.isTrusted && performance.now() - touchedAt < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
+let drag = null;
+$("deckCard").onpointerdown = e => { if (e.button || deck.now.type === "done" || e.target.closest("label,button")) return; drag = { x: e.clientX, y: e.clientY, id: e.pointerId, dx: 0 }; };
+$("deckCard").onpointermove = e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.dx = e.clientX - drag.x;
+  if (Math.abs(drag.dx) > 8 && !drag.on) { drag.on = true; $("deckCard").setPointerCapture(e.pointerId); }
+  if (drag.on) $("deckCard").style.transform = `translateX(${drag.dx}px) rotate(${drag.dx / 30}deg)`;
+};
+$("deckCard").onpointerup = () => { const d = drag; drag = null; if (!d) return; $("deckCard").style.transform = ""; if (d.dx < -90) goLeft(); else if (d.dx > 90) goRight(); };
+$("deckCard").onpointercancel = () => { drag = null; $("deckCard").style.transform = ""; };
+
+/* ---- Main page ---- */
 let armed = 0;
 function render() {
   $("review").hidden = $("bar").hidden = !contacts.length;
   if (!contacts.length) return;
-  const count = {};
-  contacts.forEach(c => count[folderOf(c)] = (count[folderOf(c)] || 0) + 1);
-  $("folder").replaceChildren(...Object.entries({ all: ["All contacts"], ...FOLDERS }).map(([k, v]) => el("option", { value: k, textContent: `${v[0]} (${k === "all" ? contacts.length : count[k] || 0})`, selected: k === folder })));
-  $("folderNote").textContent = folder === "all" ? "Everyone, strongest connection first." : FOLDERS[folder][1];
-  const list = visible(), open = list.filter(c => choice(c).del === undefined);
+  const n = counts(), hinted = contacts.filter(c => pileOf(c) === "new" && FOLDERS[c.hint]), done = contacts.filter(c => c.mergedFrom);
+  $("start").textContent = n.new ? `${n.new === contacts.length ? "Start sorting" : "Keep going"} (${n.new} left)` : n.later ? `Sort the ${n.later} you saved for later` : "All sorted. Double-check the trash";
+  $("start").onclick = () => openDeck(n.new ? "new" : n.later ? "later" : "trash");
+  $("piles").replaceChildren(...Object.keys(PILES).filter(k => k !== "new").map(k => el("button", { disabled: !n[k], onclick: () => openDeck(k), ariaLabel: `Go through ${pileName(k)}, ${n[k]}` }, el("b", { textContent: n[k] }), pileName(k))));
+  $("accept").hidden = !hinted.length;
+  $("accept").textContent = `Short on time? Use my suggestions for ${hinted.length}`;
+  $("accept").onclick = () => { if (!confirm(`Sort ${hinted.length} people using the suggestions? Nobody goes to the trash.`)) return; hinted.forEach(c => { choices[c.key] = { ...choice(c), del: false, folder: c.hint }; }); saveChoices(); render(); };
+  $("mergedBox").hidden = !done.length;
+  $("mergedSum").textContent = `Combined duplicates (${done.length})`;
+  $("mergedList").replaceChildren(...done.map(c => el("div", { className: "row" }, el("span", { className: "grow", textContent: `${c.name || "(no name)"} - ${c.mergedFrom.length} cards` }), el("button", { textContent: "Undo", onclick: () => uncombine(c) }))));
+  $("tally").textContent = `Keeping ${contacts.length - n.trash}, trashing ${n.trash}`;
+  if ($("listBox").open) renderList(n);
+}
+function renderList(n = counts()) {
+  $("folder").replaceChildren(...["all", ...Object.keys(PILES)].map(k => el("option", { value: k, textContent: k === "all" ? `All contacts (${contacts.length})` : `${pileName(k)} (${n[k]})`, selected: k === folder })));
+  const list = visible(), open = list.filter(c => pileOf(c) === "new");
   $("cards").replaceChildren(...(list.length ? list.slice(0, shown).map(card) : [el("p", { className: "muted", textContent: "Nobody matches here." })]));
   $("more").hidden = list.length <= shown;
   armed = 0;
-  $("bulk").hidden = !DELETABLE.includes(folder) || !open.length;
-  $("bulk").textContent = `Mark ${open.length} undecided for deletion`;
-  const d = contacts.filter(c => choice(c).del).length;
-  $("tally").textContent = `Keeping ${contacts.length - d}, deleting ${d}`;
+  $("bulk").hidden = !/^(spam|quiet)$/.test($("filter").value) || !open.length;
+  $("bulk").textContent = `Trash the ${open.length} you haven't looked at`;
 }
 
 /* ---- Download: a plain zip, written by hand so no library is needed ---- */
@@ -755,17 +953,18 @@ function buildFiles() {
       used.add(n.toLowerCase()); files.push([`${name}/${n}.vcf`, vcf([c])]);
     }
   };
-  for (const k in FOLDERS) add(FOLDERS[k][0], keep.filter(c => folderOf(c) === k));
-  add("9 To delete", del.flatMap(partsOf)); // the cards as they are in your address book today
+  for (const k in PILES) if (k !== "trash") add(PILES[k][0], keep.filter(c => pileOf(c) === k));
+  add("Trash - to delete", del.flatMap(partsOf)); // the cards as they are in your address book today
   const joined = keep.filter(c => c.mergedFrom);
   if (joined.length) files.push(["COMBINED - new cards.vcf", vcf(joined)], ["COMBINED - old cards to remove.vcf", vcf(joined.flatMap(partsOf))]);
-  const rows = [["Decision", "Folder", "Name", "Phones", "Phone confirmed", "Photo", "Last contact", "Active months of 12", "Score", "Why", "Conversation to continue", "From", "Cards combined"],
-    ...[...del, ...keep].map(c => [choice(c).del ? "DELETE" : "keep", FOLDERS[folderOf(c)][0], c.name, c.tels.join("; "), confirmed(c) ? "yes" : "no", PHOTO_TEXT[photoOf(c)], c.s.last ? new Date(c.s.last).toISOString().slice(0, 10) : "", c.active, c.score, c.why, c.thread, c.src, partsOf(c).length])];
+  const rows = [["Decision", "Folder", "Suggestion", "Name", "Phones", "Phone confirmed", "Photo", "Last contact", "Active months of 12", "Score", "Why", "Conversation to continue", "From", "Cards combined"],
+    ...[...del, ...keep].map(c => [choice(c).del ? "DELETE" : "keep", pileName(pileOf(c)), c.hint ? pileName(c.hint) : "", c.name, c.tels.join("; "), confirmed(c) ? "yes" : "no", PHOTO_TEXT[photoOf(c)], c.s.last ? new Date(c.s.last).toISOString().slice(0, 10) : "", c.active, c.score, c.why, c.thread, c.src, partsOf(c).length])];
   files.push(["summary.csv", "\uFEFF" + rows.map(r => r.map(csvCell).join(",")).join("\r\n")]);
   return files;
 }
 
 /* ---- Buttons ---- */
+$("listBox").ontoggle = () => { if ($("listBox").open) renderList(); };
 function sourceName(file, text) {
   const n = /^CATEGORIES:.*\bmyContacts\b|googleusercontent\.com/im.test(text) ? "Google" : /^PRODID:.*Apple/im.test(text) ? "Apple" : file.name.replace(/\.[^.]*$/, "");
   let name = n, i = 2; while (sources.some(x => x.name === name)) name = `${n} ${i++}`;
@@ -806,7 +1005,7 @@ async function loadHistory(files) {
     catch (e) { bad.push(`${f.name}: ${e.message}`); }
   }
   $("histMsg").textContent = `${n} messages and calls loaded.` + (bad.length ? ` Problem with ${bad.join("; ")}.` : "");
-  if (contacts.length) { folder = "inner"; resort(); }
+  if (contacts.length) resort();
 }
 $("vcf").onchange = async e => { const f = [...e.target.files]; if (f.length) await loadContacts(f); e.target.value = ""; };
 $("hist").onchange = async e => { const f = [...e.target.files]; if (f.length) await loadHistory(f); e.target.value = ""; };
@@ -818,15 +1017,16 @@ $("folder").onchange = e => { folder = e.target.value; shown = 40; render(); };
 $("q").oninput = $("filter").onchange = () => { shown = 40; render(); };
 $("more").onclick = () => { shown += 40; render(); };
 $("bulk").onclick = () => {
-  const open = visible().filter(c => choice(c).del === undefined);
-  if (!armed) { armed = 1; $("bulk").textContent = `Tap again to mark all ${open.length} for deletion`; return; }
-  open.forEach(c => setChoice(c, { del: true })); render();
+  const open = visible().filter(c => pileOf(c) === "new");
+  if (!armed) { armed = 1; $("bulk").textContent = `Tap again to trash all ${open.length}`; return; }
+  open.forEach(c => choices[c.key] = { ...choice(c), del: true, folder: undefined }); saveChoices(); render();
 };
-$("save").onclick = () => {
+function download() {
   const a = el("a", { href: URL.createObjectURL(zip(buildFiles())), download: "sorted-contacts.zip" });
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 6e4);
-};
+}
+$("save").onclick = download;
 $("forget").onclick = () => {
   if (!confirm("Erase every keep, delete, folder and combine choice you've made?")) return;
   choices = {}; try { localStorage.removeItem("namedrop"); localStorage.removeItem("namedrop-merges"); } catch { /* nothing stored */ }
